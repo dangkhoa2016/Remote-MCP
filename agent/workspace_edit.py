@@ -35,6 +35,19 @@ class WorkspaceEditError(Exception):
     """Expected, user-safe refusal for scoped workspace operations."""
 
 
+def path_restriction_message(exc: Exception) -> str:
+    # Only forward known static policy messages, never arbitrary exception text.
+    message = str(exc)
+    allowed = {
+        "Invalid path", "Only relative paths are permitted",
+        "Path is restricted: parent traversal",
+        "Path is restricted: source file requires exact owner approval (KRW_APPROVED_SOURCE_PATHS_JSON)",
+        "Path is restricted: protected name or directory",
+        "Symlink paths are restricted", "Path escapes workspace root",
+    }
+    return "Path restricted: " + message if message in allowed else "Path restricted"
+
+
 class WorkspaceEditor:
     def __init__(self, root: Path, validate_path: Callable[[str], Path]):
         self.root = root
@@ -48,7 +61,7 @@ class WorkspaceEditor:
         try:
             target = self.validate_path(path)
         except Exception as exc:
-            raise WorkspaceEditError('Path restricted') from exc
+            raise WorkspaceEditError(path_restriction_message(exc)) from exc
         if suffixes == CHECK_SUFFIXES and target.suffix.lower() not in suffixes:
             raise WorkspaceEditError('File extension not allowed')
         parts = target.relative_to(self.root).parts

@@ -18,7 +18,8 @@ from agent.git_write import GitWrite
 from agent.workspace_edit import WorkspaceEditor, WorkspaceEditError
 from agent.workspace_manage import WorkspaceManager
 from agent.task_runner import TaskRunner, TaskError
-from agent.long_tasks import LongTaskManager, cli_timeout_seconds
+from agent.long_tasks import LongTaskManager, cli_timeout_seconds, cli_home_mode
+from agent.cli_policy import shell_script_limit
 
 MAX_FILE_BYTES = 262_144
 MAX_BINARY_CHUNK = 524_288
@@ -68,6 +69,18 @@ def _denied_component(name: str) -> bool:
 APPROVED_SOURCE_SUFFIXES = frozenset({".rb", ".py", ".js", ".ts", ".tsx", ".jsx", ".go", ".rs", ".java", ".cs", ".php", ".sh", ".erb", ".rake"})
 
 
+def _source_exception_eligible(item: str) -> bool:
+    if not isinstance(item, str) or not item or len(item) > 400 or any(ord(c) < 32 or c in "*?[]" for c in item):
+        return False
+    p = Path(item)
+    return not (p.is_absolute() or p.as_posix() != item or ".." in p.parts
+                or not p.parts or any(c.startswith(".") for c in p.parts)
+                or any(_denied_component(c) for c in p.parts[:-1])
+                or p.name.casefold() in DENIED_NAMES
+                or p.suffix.casefold() not in APPROVED_SOURCE_SUFFIXES
+                or not _denied_component(p.name))
+
+
 def _approved_source_paths(root: Path) -> frozenset[str]:
     """Load exact source-file exceptions configured by the local owner."""
     config = json.loads(os.getenv("KRW_APPROVED_SOURCE_PATHS_JSON") or "{}")
@@ -78,15 +91,7 @@ def _approved_source_paths(root: Path) -> frozenset[str]:
         raise ValueError("Invalid approved source path list")
     approved = set()
     for item in paths:
-        if not isinstance(item, str) or not item or len(item) > 400 or any(ord(c) < 32 or c in "*?[]" for c in item):
-            raise ValueError("Invalid approved source path")
-        p = Path(item)
-        if (p.is_absolute() or p.as_posix() != item or ".." in p.parts
-                or not p.parts or any(c.startswith(".") for c in p.parts)
-                or any(_denied_component(c) for c in p.parts[:-1])
-                or p.name.casefold() in DENIED_NAMES
-                or p.suffix.casefold() not in APPROVED_SOURCE_SUFFIXES
-                or not _denied_component(p.name)):
+        if not _source_exception_eligible(item):
             raise ValueError("Invalid approved source path")
         approved.add(item)
     return frozenset(approved)
@@ -142,7 +147,11 @@ class Worker:
             raise WorkspaceError("Only relative paths are permitted")
         parts = Path(requested).parts
         if not self._allowed_parts(parts):
-            raise WorkspaceError("Path is restricted")
+            if ".." in parts:
+                raise WorkspaceError("Path is restricted: parent traversal")
+            if _source_exception_eligible(requested):
+                raise WorkspaceError("Path is restricted: source file requires exact owner approval (KRW_APPROVED_SOURCE_PATHS_JSON)")
+            raise WorkspaceError("Path is restricted: protected name or directory")
         # Reject every symlink in the requested path, including links pointing
         # back inside the workspace to hidden files. This check is also backed
         # by descriptor-relative O_NOFOLLOW opens during reads/listings.
@@ -212,11 +221,17 @@ class Worker:
             cli_limit = cli_timeout_seconds() if self.cli_enabled else None
         except TaskError:
             cli_limit = None  # invalid local policy denies CLI but not device inspection
+        try:
+            home_mode = cli_home_mode() if self.cli_enabled else None
+            script_limit = shell_script_limit() if self.cli_enabled else None
+        except (TaskError, ValueError):
+            home_mode = script_limit = None
         return {"hostname": platform.node()[:128], "platform": platform.platform()[:128],
                 "python": platform.python_version(), "cpu_count": os.cpu_count(),
                 "memory_total_bytes": total_memory, "workspace_disk_total_bytes": disk.total,
                 "workspace_disk_free_bytes": disk.free, "workspace": self.root.name,
-                "cli_timeout_seconds": cli_limit, "binary_read_supported": True,
+                "cli_timeout_seconds": cli_limit, "cli_home_mode": home_mode,
+                "max_shell_script_bytes": script_limit, "binary_read_supported": True,
                 "binary_max_file_bytes": MAX_BINARY_FILE, "binary_chunk_bytes": MAX_BINARY_CHUNK}
 
     def list_directory(self, args: dict[str, Any]) -> dict[str, Any]:

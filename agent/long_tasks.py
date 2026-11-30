@@ -9,6 +9,7 @@ from collections import deque
 from dataclasses import dataclass, field
 import logging
 import os
+import pwd
 from pathlib import Path
 import re
 import secrets
@@ -26,6 +27,13 @@ from agent.command_history import CommandHistory, decode_log_page, safe_argv, sc
 MAX_TASK_SECONDS = 180
 MAX_CLI_SECONDS = 3600  # default; owner may configure 1–86400
 CLI_TIMEOUT_CEILING = 86400
+
+
+def cli_home_mode() -> str:
+    mode = os.getenv("KRW_CLI_HOME_MODE", "isolated")
+    if mode not in {"isolated", "host"}:
+        raise TaskError("KRW_CLI_HOME_MODE must be isolated or host")
+    return mode
 
 
 def cli_timeout_seconds(requested: int | None = None) -> int:
@@ -254,6 +262,7 @@ class LongTaskManager:
                   argv: list[str], timeout_seconds: int | None = None) -> dict[str, Any]:
         """Queue a bounded CLI without blocking the Agent polling loop."""
         timeout = cli_timeout_seconds(timeout_seconds)
+        cli_home_mode()
         if os.name != "posix":
             raise TaskError("CLI jobs require POSIX process groups")
         argv = TaskRunner.validate_cli_argv(argv)
@@ -347,10 +356,24 @@ class LongTaskManager:
             return self._summary(job)
 
     @staticmethod
-    def _environment(temporary: str) -> dict[str, str]:
-        # Deliberately does not inherit Agent tokens, Git credentials, or proxies.
+    def _environment(temporary: str, *, cli: bool = False) -> dict[str, str]:
+        # Never inherit Agent tokens, Git credentials, proxies or host PATH.
+        home = temporary
+        path = SAFE_PATH
+        if cli:
+            mode = cli_home_mode()
+            if mode == "host":
+                try:
+                    home = pwd.getpwuid(os.geteuid()).pw_dir
+                except KeyError as exc:
+                    raise TaskError("Host HOME is unavailable") from exc
+                if not os.path.isabs(home) or not os.path.isdir(home):
+                    raise TaskError("Host HOME is unavailable")
+                local_bin = os.path.join(home, ".local", "bin")
+                if os.path.isdir(local_bin):
+                    path += os.pathsep + local_bin
         return {
-            "PATH": SAFE_PATH, "HOME": temporary, "TMPDIR": temporary,
+            "PATH": path, "HOME": home, "TMPDIR": temporary,
             "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8",
             "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1",
             "PYTHONUNBUFFERED": "1",
@@ -378,7 +401,7 @@ class LongTaskManager:
             with tempfile.TemporaryDirectory(prefix="krw-long-task-") as temporary:
                 # start_new_session allows cancellation of the entire process group.
                 process = subprocess.Popen(
-                    job.argv, cwd=job.root, env=self._environment(temporary),
+                    job.argv, cwd=job.root, env=self._environment(temporary, cli=job.task_id == "cli"),
                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT, close_fds=True, start_new_session=True,
                 )

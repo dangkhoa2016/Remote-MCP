@@ -22,6 +22,8 @@ from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.transport_security import TransportSecuritySettings
 from gateway.local_security import LocalConfig, LocalTokenVerifier
 from gateway.version import APP_VERSION
+from gateway.request_trace import HEADER, RequestTraceMiddleware, build_commit, current_id, trace
+from agent.cli_policy import validate_shell_script
 
 CONFIG = LocalConfig.from_env()
 if os.getenv("KRW_OAUTH_ENABLED", "0") != "1":
@@ -42,10 +44,13 @@ def call_relay(path: str, payload: dict | None = None, *, timeout: float = 27) -
         return {"error": "Device tools locked. Authenticate and enable read tools first."}
     if not (RELAY_URL.startswith("http://127.0.0.1:") or RELAY_URL.startswith("http://localhost:")):
         return {"error": "Relay must run on loopback."}
+    headers = {"X-Control-Token": CONTROL_TOKEN, "Content-Type": "application/json"}
+    if current_id():
+        headers[HEADER] = current_id()
     req = urllib.request.Request(
         RELAY_URL + path,
         data=json.dumps(payload).encode() if payload is not None else None,
-        headers={"X-Control-Token": CONTROL_TOKEN, "Content-Type": "application/json"},
+        headers=headers,
         method="POST" if payload is not None else "GET",
     )
     try:
@@ -64,14 +69,21 @@ def call_relay(path: str, payload: dict | None = None, *, timeout: float = 27) -
 def dispatch(device_id: str, operation: str, args: dict, *, timeout: float = 27) -> dict[str, Any]:
     if not isinstance(device_id, str) or not 1 <= len(device_id) <= 64:
         return {"error": "Invalid device_id"}
-    return call_relay("/v1/control/dispatch", {"device_id": device_id, "operation": operation, "arguments": args}, timeout=timeout)
+    started = time.monotonic()
+    trace("tool_dispatch_started")
+    try:
+        result = call_relay("/v1/control/dispatch", {"device_id": device_id, "operation": operation, "arguments": args}, timeout=timeout)
+        return result
+    finally:
+        trace("tool_dispatch_completed", started=started)
 
 
 @mcp.tool()
 def health_check() -> dict[str, str]:
     """Verify the MCP server is reachable after authenticating, without accessing devices."""
     return {"service": "remote-mcp", "version": APP_VERSION, "status": "ok",
-            "mode": "local-login-read" if MCP_TOOLS_ENABLED else "locked"}
+            "mode": "local-login-read" if MCP_TOOLS_ENABLED else "locked",
+            "build_commit": build_commit()}
 
 
 @mcp.tool()
@@ -536,8 +548,10 @@ def run_shell(device_id: str, script: str,
     """Run trusted Bash script text. No OS sandbox; explicit opt-in."""
     if os.getenv("KRW_CLI_ENABLED", "0") != "1":
         return {"error": "CLI execution disabled on gateway"}
-    if type(script) is not str or not script or len(script) > 4096 or "\x00" in script:
-        return {"error": "Invalid shell script"}
+    try:
+        validate_shell_script(script)
+    except ValueError as exc:
+        return {"error": str(exc)}
     return dispatch(device_id, "run_cli",
                     {"workspace_id": workspace_id, "argv": ["bash", "-c", script], "timeout_seconds": timeout_seconds})
 
@@ -604,8 +618,9 @@ def execute_command(device_id: str, command_id: str) -> dict[str, Any]:
 if __name__ == "__main__":
     # The loopback-only MCP server is contacted by the local frontend. The
     # frontend checks the public hostname; don't expose this port through Cloudflare.
-    mcp.run(
-        transport="streamable-http", host="127.0.0.1", port=8767,
+    import uvicorn
+
+    app = mcp.streamable_http_app(
         stateless_http=True, json_response=True,
         transport_security=TransportSecuritySettings(
             enable_dns_rebinding_protection=True,
@@ -613,3 +628,5 @@ if __name__ == "__main__":
             allowed_origins=["http://127.0.0.1:*", "http://localhost:*"],
         ),
     )
+    uvicorn.run(RequestTraceMiddleware(app, layer="backend", path="/mcp"),
+                host="127.0.0.1", port=8767)

@@ -27,6 +27,7 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from gateway.request_body import read_bounded_body
+from gateway.request_trace import HEADER, RequestTraceMiddleware, current_id, new_id, trace
 from gateway.local_security import LocalConfig, _secret
 from gateway.ui_theme import STYLES, THEME_CONTROL, THEME_SCRIPT, login_form, normalize_username
 
@@ -491,8 +492,8 @@ def log_mcp_proxy_failure(source: str, status: int, request_id: str,
 
 @app.api_route("/mcp", methods=["POST", "GET", "DELETE"])
 async def mcp_proxy(request: Request):
-    # A generated ID traces frontend/backend errors, not upstream denials.
-    request_id = secrets.token_hex(12)
+    # The outer trace middleware generates a fresh ID before routing.
+    request_id = current_id() or new_id()
     request_data = bytearray()
     async for chunk in request.stream():
         if len(request_data) + len(chunk) > 1024 * 1024:
@@ -510,6 +511,9 @@ async def mcp_proxy(request: Request):
         res = invalid_request("Invalid MCP request header")
         res.headers["X-KRW-Request-ID"] = request_id
         return res
+    # Never propagate the client-supplied trace ID. This is metadata only.
+    headers[HEADER.lower()] = request_id
+    trace("backend_forward_started")
     try:
         async with httpx.AsyncClient(timeout=45, trust_env=False, follow_redirects=False) as client:
             async with client.stream(request.method, "http://127.0.0.1:8767/mcp",
@@ -561,3 +565,6 @@ app.include_router(build_admin_router(
 # Public installer; only explicit read-only Agent files are downloadable.
 from gateway.bootstrap import router as _agent_bootstrap_router
 app.include_router(_agent_bootstrap_router)
+
+# Outermost user middleware: observe even TrustedHost rejections without weakening them.
+app.add_middleware(RequestTraceMiddleware, layer="frontend", path="/mcp")

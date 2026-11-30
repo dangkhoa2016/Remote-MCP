@@ -90,7 +90,7 @@ run_cli(device_id, ["bash", "setup.sh"])
 run_shell(device_id, "pwd && ls -la")
 ```
 
-**Bảo mật:** Các công cụ trên chạy mã tùy ý bằng quyền tài khoản OS của Agent. Chỉ giới hạn thư mục làm việc (cwd), **KHÔNG tạo OS sandbox**; tiến trình có thể truy cập các đường dẫn khác mà user OS có quyền. Chỉ sử dụng trong Colab/container cách ly và với mã tin cậy. Không có terminal tương tác hay stdin; timeout background job do chủ Agent cấu hình (mặc định 300 giây), giới hạn output. Môi trường HOME/PATH tạm không tự truyền token Agent, vì vậy CLI bên ngoài có xác thực cần cấu hình credential riêng. Chưa hỗ trợ CLI tương tác. Công cụ `execute_command(command_id)` cũ vẫn bị khóa.
+**Bảo mật:** Các công cụ trên chạy mã tùy ý bằng quyền tài khoản OS của Agent. Chỉ giới hạn thư mục làm việc (cwd), **KHÔNG tạo OS sandbox**; tiến trình có thể truy cập các đường dẫn khác mà user OS có quyền. Chỉ sử dụng trong Colab/container cách ly và với mã tin cậy. Không có terminal tương tác hay stdin; timeout background job do chủ Agent cấu hình (mặc định 3600 giây), giới hạn output. Môi trường HOME/PATH tạm không tự truyền token Agent, vì vậy CLI bên ngoài có xác thực cần cấu hình credential riêng. Bash inline tối đa 65.536 byte UTF-8 theo mặc định; chủ thiết bị có thể giảm giới hạn qua `KRW_MAX_SHELL_SCRIPT_BYTES`. HOME mặc định cách ly; tùy chọn `KRW_CLI_HOME_MODE=host` do chủ thiết bị bật cho CLI tin cậy, dùng HOME của OS user và không sao chép environment của Agent. Controlled test không thay đổi. Xem [Workspace & CLI Reliability](docs/WORKSPACE_CLI_RELIABILITY.md). Chưa hỗ trợ CLI tương tác. Công cụ `execute_command(command_id)` cũ vẫn bị khóa.
 
 
 ## CLI job và lỗi mất enrollment sau redeploy

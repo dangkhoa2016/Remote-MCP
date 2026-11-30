@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from agent.git_readonly import GitReadOnly, GitReadOnlyError
+from agent.cli_policy import validate_cli_argv
 
 TASK_TIMEOUT_SECONDS = 15
 MAX_CAPTURE_BYTES = 16_384
@@ -262,12 +263,10 @@ class TaskRunner:
 
     @staticmethod
     def validate_cli_argv(argv: Any) -> list[str]:
-        if (type(argv) is not list or not 1 <= len(argv) <= 32
-                or any(type(part) is not str or not part or len(part) > 4096
-                       or "\x00" in part for part in argv)
-                or sum(len(part) for part in argv) > 16384):
-            raise TaskError("Invalid CLI argv")
-        return list(argv)
+        try:
+            return validate_cli_argv(argv)
+        except ValueError as exc:
+            raise TaskError(str(exc)) from exc
 
     def run_task(self, task_id: str, target: str = "") -> dict[str, Any]:
         if type(task_id) is not str or task_id not in TASKS:

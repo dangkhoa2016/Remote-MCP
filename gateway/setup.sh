@@ -42,6 +42,8 @@ OVERRIDE_TEST_TASKS="${KRW_ALLOW_TEST_TASKS:-}"
 OVERRIDE_LONG_TASKS="${KRW_ALLOW_LONG_TASKS:-}"
 OVERRIDE_CLI="${KRW_ALLOW_CLI:-}"
 OVERRIDE_CLI_TIMEOUT="${KRW_CLI_TIMEOUT_SECONDS:-}"
+OVERRIDE_CLI_HOME="${KRW_CLI_HOME_MODE:-}"
+OVERRIDE_SCRIPT_LIMIT="${KRW_MAX_SHELL_SCRIPT_BYTES:-}"
 OVERRIDE_HISTORY="${KRW_COMMAND_HISTORY_ENABLED:-}"
 OVERRIDE_LOG_OUTPUT="${KRW_LOG_COMMAND_OUTPUT:-}"
 OVERRIDE_CONCURRENCY="${KRW_AGENT_CONCURRENCY:-}"
@@ -78,6 +80,8 @@ fi
 [[ -n "$OVERRIDE_LONG_TASKS" ]] && KRW_ALLOW_LONG_TASKS="$OVERRIDE_LONG_TASKS"
 [[ -n "$OVERRIDE_CLI" ]] && KRW_ALLOW_CLI="$OVERRIDE_CLI"
 [[ -n "$OVERRIDE_CLI_TIMEOUT" ]] && KRW_CLI_TIMEOUT_SECONDS="$OVERRIDE_CLI_TIMEOUT"
+[[ -n "$OVERRIDE_CLI_HOME" ]] && KRW_CLI_HOME_MODE="$OVERRIDE_CLI_HOME"
+[[ -n "$OVERRIDE_SCRIPT_LIMIT" ]] && KRW_MAX_SHELL_SCRIPT_BYTES="$OVERRIDE_SCRIPT_LIMIT"
 [[ -n "$OVERRIDE_HISTORY" ]] && KRW_COMMAND_HISTORY_ENABLED="$OVERRIDE_HISTORY"
 [[ -n "$OVERRIDE_LOG_OUTPUT" ]] && KRW_LOG_COMMAND_OUTPUT="$OVERRIDE_LOG_OUTPUT"
 [[ -n "$OVERRIDE_CONCURRENCY" ]] && KRW_AGENT_CONCURRENCY="$OVERRIDE_CONCURRENCY"
@@ -105,6 +109,10 @@ ALLOW_LONG_TASKS="${KRW_ALLOW_LONG_TASKS:-1}"
 ALLOW_CLI="${KRW_ALLOW_CLI:-0}"
 CLI_TIMEOUT="${KRW_CLI_TIMEOUT_SECONDS:-3600}"
 [[ "$CLI_TIMEOUT" =~ ^[1-9][0-9]{0,4}$ ]] && (( CLI_TIMEOUT <= 86400 )) || fail 'KRW_CLI_TIMEOUT_SECONDS must be 1 through 86400'
+CLI_HOME_MODE="${KRW_CLI_HOME_MODE:-isolated}"
+[[ "$CLI_HOME_MODE" =~ ^(isolated|host)$ ]] || fail 'KRW_CLI_HOME_MODE must be isolated or host'
+SCRIPT_LIMIT="${KRW_MAX_SHELL_SCRIPT_BYTES:-65536}"
+[[ "$SCRIPT_LIMIT" =~ ^[1-9][0-9]{0,4}$ ]] && (( SCRIPT_LIMIT <= 65536 )) || fail 'KRW_MAX_SHELL_SCRIPT_BYTES must be 1 through 65536'
 HISTORY_ENABLED="${KRW_COMMAND_HISTORY_ENABLED:-1}"
 LOG_OUTPUT="${KRW_LOG_COMMAND_OUTPUT:-0}"
 [[ "$LOG_OUTPUT" =~ ^[01]$ ]] || fail 'KRW_LOG_COMMAND_OUTPUT must be 0 or 1'
@@ -168,7 +176,7 @@ printf '%s  %s\n' "$EXPECTED_SHA256" "$ARCHIVE" | sha256sum -c - >/dev/null \
 
 while IFS= read -r item; do
   case "$item" in
-    agent/__init__.py|agent/agent.py|agent/worker.py|agent/git_readonly.py|agent/git_write.py|agent/workspace_routes.py|agent/task_runner.py|agent/long_tasks.py|agent/command_history.py|agent/workspace_edit.py|agent/workspace_manage.py|agent-requirements.txt) ;;
+    agent/__init__.py|agent/agent.py|agent/worker.py|agent/git_readonly.py|agent/git_write.py|agent/workspace_routes.py|agent/task_runner.py|agent/cli_policy.py|agent/long_tasks.py|agent/command_history.py|agent/workspace_edit.py|agent/workspace_manage.py|agent-requirements.txt) ;;
     *) fail 'Unexpected file in Agent bundle' ;;
   esac
 done < <(tar -tzf "$ARCHIVE")
@@ -239,6 +247,8 @@ CONFIG_FILE="$CONFIG_DIR/agent.env"
   printf 'KRW_ALLOW_LONG_TASKS=%s\n' "$ALLOW_LONG_TASKS"
   printf 'KRW_ALLOW_CLI=%s\n' "$ALLOW_CLI"
   printf 'KRW_CLI_TIMEOUT_SECONDS=%s\n' "$CLI_TIMEOUT"
+  printf 'KRW_CLI_HOME_MODE=%s\n' "$CLI_HOME_MODE"
+  printf 'KRW_MAX_SHELL_SCRIPT_BYTES=%s\n' "$SCRIPT_LIMIT"
   printf 'KRW_COMMAND_HISTORY_ENABLED=%s\n' "$HISTORY_ENABLED"
   printf 'KRW_LOG_COMMAND_OUTPUT=%s\n' "$LOG_OUTPUT"
   printf 'KRW_AGENT_CONCURRENCY=%s\n' "$AGENT_CONCURRENCY"

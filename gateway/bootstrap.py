@@ -26,6 +26,7 @@ AGENT_FILES = (
     'agent/git_write.py',
     'agent/workspace_routes.py',
     'agent/task_runner.py',
+    'agent/cli_policy.py',
     'agent/long_tasks.py',
     'agent/command_history.py',
     'agent/workspace_edit.py',

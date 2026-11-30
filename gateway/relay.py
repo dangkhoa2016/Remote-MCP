@@ -16,6 +16,7 @@ from typing import Any, Literal
 from fastapi import FastAPI, Header, HTTPException
 from gateway.device_enrollment import DeviceEnrollmentStore
 from gateway.version import APP_VERSION
+from agent.cli_policy import validate_cli_argv
 from pydantic import BaseModel, Field
 
 LOG = logging.getLogger("krw.gateway")
@@ -204,6 +205,10 @@ class State:
                              "list_command_history", "read_command_history_log"} and not self.cli_enabled:
             raise HTTPException(403, "CLI execution disabled on gateway")
         if req.operation == "run_cli":
+            try:
+                validate_cli_argv(req.arguments.get("argv"))
+            except ValueError as exc:
+                raise HTTPException(400, str(exc)) from exc
             timeout = req.arguments.get("timeout_seconds")
             if timeout is not None and (type(timeout) is not int or not 1 <= timeout <= 86400):
                 raise HTTPException(400, "Invalid CLI timeout_seconds")

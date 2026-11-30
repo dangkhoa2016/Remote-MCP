@@ -13,7 +13,7 @@ from typing import Any
 
 from agent.workspace_edit import (
     WorkspaceEditor, WorkspaceEditError, EDITABLE_SUFFIXES,
-    MAX_WRITE_BYTES, _HASH,
+    MAX_WRITE_BYTES, _HASH, path_restriction_message,
 )
 
 DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -27,7 +27,7 @@ class WorkspaceManager(WorkspaceEditor):
             target = self.validate_path(path)
             parts = target.relative_to(self.root).parts
         except Exception as exc:
-            raise WorkspaceEditError("Path restricted") from exc
+            raise WorkspaceEditError(path_restriction_message(exc)) from exc
         if not parts:
             raise WorkspaceEditError("Cannot modify workspace root")
         return parts

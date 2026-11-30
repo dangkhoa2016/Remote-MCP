@@ -22,6 +22,7 @@ from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.transport_security import TransportSecuritySettings
 from gateway.local_security import LocalConfig, LocalTokenVerifier
 from gateway.version import APP_VERSION
+from agent.cli_policy import validate_shell_script
 
 CONFIG = LocalConfig.from_env()
 if os.getenv("KRW_OAUTH_ENABLED", "0") != "1":
@@ -536,8 +537,10 @@ def run_shell(device_id: str, script: str,
     """Run trusted Bash script text. No OS sandbox; explicit opt-in."""
     if os.getenv("KRW_CLI_ENABLED", "0") != "1":
         return {"error": "CLI execution disabled on gateway"}
-    if type(script) is not str or not script or len(script) > 4096 or "\x00" in script:
-        return {"error": "Invalid shell script"}
+    try:
+        validate_shell_script(script)
+    except ValueError as exc:
+        return {"error": str(exc)}
     return dispatch(device_id, "run_cli",
                     {"workspace_id": workspace_id, "argv": ["bash", "-c", script], "timeout_seconds": timeout_seconds})
 
